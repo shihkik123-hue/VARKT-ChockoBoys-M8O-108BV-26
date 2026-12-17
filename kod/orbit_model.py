@@ -1,29 +1,14 @@
-"""
-orbit_model.py - математическая модель выхода ракеты на орбиту (без графиков).
-Формулы и обозначения - по документу «Физическая и математическая модель» (номера пунктов указаны в комментариях).
 
-Модель: плоская полярная система координат с центром в центре планеты.
-Вектор состояния: r (расстояние до центра), theta (угол), v_r (радиальная скорость),
-v_t (тангенциальная скорость), m (масса ракеты), m_fuel (топливо работающей ступени).
-
-Планеты: "kerbin" (для сравнения с KSP) и "earth" (та же ракета на Земле).
-Фазы полёта (логика повторяет ksp_flight.py):
-  ascent - набор высоты по программе тангажа до апоцентра TARGET_APO (на Земле - наведение до орбиты)
-  coast  - пассивный полёт; нижняя ступень сброшена, после выхода из атмосферы считается время разгона
-  circ   - разгон горизонтально до перицентра TARGET_PERI
-"""
 import csv
 import math
 import numpy as np
 
-# ---------------- КОНСТАНТЫ (п. 5, 7, 9) ----------------
+
 G = 6.6743e-11          # гравитационная постоянная, м^3/(кг*с^2)
 g0 = 9.80665            # стандартное ускорение свободного падения, м/с^2
 rho0 = 1.225            # плотность воздуха у поверхности, кг/м^3
 
 PLANETS = {
-    # mu - гравитационный параметр, R_E - радиус, H - масштаб высоты атмосферы,
-    # omega - угловая скорость вращения, ATM_TOP - верх атмосферы, phi - широта старта, градусы
     "earth":  dict(MU=3.986004418e14, R_E=6371e3, H=8500.0, OMEGA=7.292115e-5, ATM_TOP=100e3, PHI=45.6),
     "kerbin": dict(MU=3.5316e12,      R_E=600e3,  H=5600.0, OMEGA=2 * math.pi / 21549.4, ATM_TOP=70e3, PHI=0.0),
 }
@@ -41,7 +26,7 @@ def set_planet(name):
         set_program(name)
 
 
-# ---------------- РАКЕТА (данные из data_ksp.py) ----------------
+
 PAYLOAD = 940.0         # капсула и всё, что не отделяется, кг
 STAGES = [              # от первой ступени к последней
     # Ступень 1: Mainsail, 4 бака X200-32
@@ -51,9 +36,9 @@ STAGES = [              # от первой ступени к последней
     # Ступень 3: Terrier, бак FL-T800
     dict(m_dry=960.0,   m_fuel=4040.0,  thrust_vac=60e3,   thrust_asl=15.2e3,   isp_vac=345.0, isp_asl=85.0,  Cd=0.5, d=2.5),
 ]
-# Cd = 0.5 и d = 2.5 м (площадь A = pi*d^2/4) - оценка, под данные KSP не подбиралась
 
-# ---------------- ПРОГРАММА ПОЛЁТА ----------------
+
+
 H_TURN_START = 1000.0   # начало разворота, м
 TURN_EXP = 0.5
 STEER_CIRC = "hold"     # разгон: "hold" - горизонтально с удержанием высоты, "prograde" - по скорости
@@ -68,7 +53,7 @@ def set_program(planet):
     global H_TURN_END, TURN_EXP, TARGET_APO, TARGET_PERI, GUIDED
     if planet == "earth":
         H_TURN_END, TURN_EXP, TARGET_APO, TARGET_PERI, GUIDED = 130e3, 0.5, 200e3, 190e3, True
-    else:               # Кербин: то же, что делает ksp_flight.py
+    else:             
         H_TURN_END, TURN_EXP, TARGET_APO, TARGET_PERI, GUIDED = 55e3, 0.5, 80e3, 75e3, False
 
 
@@ -78,7 +63,7 @@ DT = 0.05
 T_MAX = 2000.0
 
 
-# ---------------- ФИЗИКА ----------------
+# ФИЗИКА
 def pitch_deg(h):
     if h < H_TURN_START:
         return 90.0
@@ -120,7 +105,7 @@ def deriv(s, mode, stage, thrusting, thr_frac=1.0):
     h = r - R_E
     st = STAGES[min(stage, len(STAGES) - 1)]
 
-    # п. 6: сопротивление, скорость относительно воздуха (атмосфера вращается с планетой)
+    # сопротивление, скорость относительно воздуха (атмосфера вращается с планетой)
     vt_rel = vt - OMEGA * r * COS_PHI
     v_rel = math.hypot(vr, vt_rel)
     if v_rel > 0:
@@ -130,19 +115,19 @@ def deriv(s, mode, stage, thrusting, thr_frac=1.0):
     else:
         D_r = D_t = 0.0
 
-    # п. 2, 3: тяга и расход топлива
+    # тяга и расход топлива
     T = alpha = mdot = 0.0
     if thrusting:
         T, isp, mdot = engine(st, h, thr_frac)
         alpha = pitch_angle(r, vr, vt, m, engine(st, h, 1.0)[0], mode)
 
     return np.array([
-        vr,                                                              # dr/dt        (п. 4.3)
-        vt / r,                                                          # dtheta/dt    (п. 4.4)
-        (T * math.sin(alpha) - D_r) / m - MU / r ** 2 + vt ** 2 / r,    # dv_r/dt      (п. 4.1)
-        (T * math.cos(alpha) - D_t) / m - vr * vt / r,                  # dv_t/dt      (п. 4.2)
-        -mdot,                                                           # dm/dt        (п. 3)
-        -mdot,                                                           # d(fuel)/dt   (п. 13)
+        vr,                                                              # dr/dt        
+        vt / r,                                                          # dtheta/dt    
+        (T * math.sin(alpha) - D_r) / m - MU / r ** 2 + vt ** 2 / r,    # dv_r/dt      
+        (T * math.cos(alpha) - D_t) / m - vr * vt / r,                  # dv_t/dt      
+        -mdot,                                                           # dm/dt        
+        -mdot,                                                           # d(fuel)/dt   
     ])
 
 
@@ -155,7 +140,7 @@ def rk4(s, mode, stage, thr, dt, thr_frac=1.0):
     return s + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
 
-# ---------------- ОРБИТА ----------------
+# ОРБИТА
 def orbit_params(r, vr, vt):
     """Апоцентр и перицентр (высоты над поверхностью): энергия и момент импульса."""
     eps = (vr * vr + vt * vt) / 2 - MU / r      # энергия на 1 кг
@@ -206,7 +191,7 @@ def circ_burn_time(r, vr, vt, m, stage):
 # ---------------- ПОЛЁТ ----------------
 def simulate():
     m0 = PAYLOAD + sum(st["m_dry"] + st["m_fuel"] for st in STAGES)
-    # п. 11: старт на поверхности, скорость вращения планеты на широте старта
+    #старт на поверхности, скорость вращения планеты на широте старта
     s = np.array([R_E, 0.0, 0.0, OMEGA * R_E * COS_PHI, m0, STAGES[0]["m_fuel"]])
     stage, mode, t, n = 0, "ascent", 0.0, 0
     log, burn_time = [], None
@@ -236,7 +221,7 @@ def simulate():
             break
         if mode == "ascent" and apo >= TARGET_APO and not GUIDED:
             mode = "coast"
-            if stage == 0:                      # как в ksp_flight.py: сбрасываем нижнюю ступень с остатком
+            if stage == 0:                      
                 s[4] -= STAGES[0]["m_dry"] + max(s[5], 0.0)
                 stage, s[5] = 1, STAGES[1]["m_fuel"]
         elif mode == "coast" and h >= ATM_TOP:
