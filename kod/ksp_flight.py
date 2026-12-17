@@ -4,7 +4,7 @@ import math
 import time
 import krpc
 
-# --- программа полёта: ДОЛЖНА СОВПАДАТЬ с orbit_model.py ---
+
 H_TURN_START = 1000.0
 H_TURN_END = 55000.0
 TURN_EXP = 0.5
@@ -26,7 +26,7 @@ sc = conn.space_center
 vessel = sc.active_vessel
 body = vessel.orbit.body
 
-# --- потоки данных (быстрее, чем дёргать свойства каждый раз) ---
+
 ref = body.reference_frame                       # вращающаяся система координат планеты
 flight = vessel.flight(ref)
 met = conn.add_stream(getattr, vessel, "met")
@@ -48,7 +48,7 @@ def print_rocket(tag):
           f"Isp = {vessel.specific_impulse:.0f} с | Isp(vac) = {vessel.vacuum_specific_impulse:.0f} с")
 
 
-# файл пишется прямо во время полёта: данные не пропадут, даже если полёт прервётся
+
 out = open("ksp_data.csv", "w", newline="")
 writer = csv.writer(out)
 writer.writerow(["t", "h", "v", "m", "apo", "peri"])
@@ -65,7 +65,7 @@ def record():
               f"апо={apo()/1000:.1f} км | пери={peri()/1000:.0f} км")
 
 
-# --- подготовка и старт ---
+
 ap = vessel.auto_pilot
 ap.reference_frame = vessel.surface_reference_frame
 ap.engaged = True
@@ -79,7 +79,7 @@ for i in (3, 2, 1):
 vessel.control.activate_next_stage()      # пуск двигателей/отстыковка зажимов
 print("Пуск!")
 
-# --- подъём по программе тангажа ---
+
 last_stage_time = 0.0
 while apo() < TARGET_APO:
     h = alt()
@@ -110,14 +110,14 @@ for _ in range(2):
         time.sleep(1.5)
 print_rocket("ПОСЛЕ ОТДЕЛЕНИЯ")
 
-# --- пассивный участок до выхода из атмосферы ---
+#  пассивный участок до выхода из атмосферы 
 ap.reference_frame = vessel.orbital_reference_frame
 ap.target_direction = (0, 1, 0)           # програда
 while alt() < ATM_TOP:
     record()
     time.sleep(0.2)
 
-# --- расчёт круговой орбиты в апоцентре ---
+# расчёт круговой орбиты в апоцентре
 mu = body.gravitational_parameter
 r = body.equatorial_radius + apo()
 a = vessel.orbit.semi_major_axis
@@ -130,22 +130,20 @@ m1 = vessel.mass / math.exp(dv / isp)
 burn_time = (vessel.mass - m1) / (F / isp)
 print(f"dV для круговой орбиты: {dv:.0f} м/с, время работы: {burn_time:.0f} с")
 
-# ждём апоцентра (без ускорения времени, чтобы запись шла в реальном темпе)
-# если апоцентр уже пройден (начали падать) - включаем двигатель сразу
+
 while vessel.orbit.time_to_apoapsis > burn_time / 2 and flight.vertical_speed > 0:
     ap.target_direction = (0, 1, 0)
     record()
     time.sleep(0.2)
 
-# --- довыдача импульса ---
+
 ap.reference_frame = vessel.surface_reference_frame
 vessel.control.throttle = 1.0
 burn_start = met()
 while peri() < TARGET_PERI:
-    # тяга горизонтально на восток с удержанием высоты (как STEER_CIRC = "hold" в модели)
+    
     pitch = max(-0.6, min(0.6, -flight.vertical_speed / 100.0))
     ap.target_pitch_and_heading(math.degrees(pitch), 90)
-    # двигателю нужно время запуститься, поэтому первые 3 с тягу не проверяем
     if vessel.thrust < 1.0 and met() - max(burn_start, last_stage_time) > 3.0:
         vessel.control.activate_next_stage()
         last_stage_time = met()
