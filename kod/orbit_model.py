@@ -1,34 +1,33 @@
-
 import csv
 import math
 import numpy as np
 
-
-G = 6.6743e-11          # гравитационная постоянная, м^3/(кг*с^2)
-g0 = 9.80665            # стандартное ускорение свободного падения, м/с^2
-rho0 = 1.225            # плотность воздуха у поверхности, кг/м^3
+G = 6.6743e-11 # гравитационная постоянная, м^3/(кг*с^2)
+g0 = 9.80665 # стандартное ускорение свободного падения, м/с^2
+rho0 = 1.225 # плотность воздуха у поверхности, кг/м^3
 
 PLANETS = {
+    # mu - гравитационный параметр, R_E - радиус, H - масштаб высоты атмосферы,
+    # omega - угловая скорость вращения, ATM_TOP - верх атмосферы, phi - широта старта, градусы
     "earth":  dict(MU=3.986004418e14, R_E=6371e3, H=8500.0, OMEGA=7.292115e-5, ATM_TOP=100e3, PHI=45.6),
     "kerbin": dict(MU=3.5316e12,      R_E=600e3,  H=5600.0, OMEGA=2 * math.pi / 21549.4, ATM_TOP=70e3, PHI=0.0),
 }
 
 
-def set_planet(name):
-    """Переключает константы модели на выбранную планету."""
+def set_planet(name): # Переключает константы модели на выбранную планету
+    
     global MU, M, R_E, R, H, OMEGA, ATM_TOP, PHI, COS_PHI
     p = PLANETS[name]
     MU, R_E, H, OMEGA, ATM_TOP, PHI = p["MU"], p["R_E"], p["H"], p["OMEGA"], p["ATM_TOP"], p["PHI"]
-    M = MU / G                  # масса планеты, кг (из mu = G*M)
-    R = R_E                     # второе имя радиуса (для plot_results.py)
+    M = MU / G # масса планеты, кг (из mu = G*M)
+    R = R_E  # второе имя радиуса (для plot_results.py)
     COS_PHI = math.cos(math.radians(PHI))
     if "set_program" in globals():
         set_program(name)
 
-
-
-PAYLOAD = 940.0         # капсула и всё, что не отделяется, кг
-STAGES = [              # от первой ступени к последней
+# ракета
+PAYLOAD = 940.0 # капсула и всё, что не отделяется, кг
+STAGES = [  # от первой ступени к последней
     # Ступень 1: Mainsail, 4 бака X200-32
     dict(m_dry=14560.0, m_fuel=64000.0, thrust_vac=1500e3, thrust_asl=1380.8e3, isp_vac=310.0, isp_asl=285.0, Cd=0.5, d=2.5),
     # Ступень 2: Poodle, бак X200-32
@@ -36,24 +35,23 @@ STAGES = [              # от первой ступени к последней
     # Ступень 3: Terrier, бак FL-T800
     dict(m_dry=960.0,   m_fuel=4040.0,  thrust_vac=60e3,   thrust_asl=15.2e3,   isp_vac=345.0, isp_asl=85.0,  Cd=0.5, d=2.5),
 ]
+# Cd = 0.5 и d = 2.5 м (площадь A = pi*d^2/4) - оценка, под данные KSP не подбиралась
 
-
-
-H_TURN_START = 1000.0   # начало разворота, м
+# программа полета
+H_TURN_START = 1000.0 # начало разворота, м
 TURN_EXP = 0.5
-STEER_CIRC = "hold"     # разгон: "hold" - горизонтально с удержанием высоты, "prograde" - по скорости
+STEER_CIRC = "hold" # разгон: "hold" - горизонтально с удержанием высоты, "prograde" - по скорости
 THROTTLE_NEAR_APO = 0.3
 THROTTLE_NEAR_PERI = 0.2
-H_GUIDE = 50e3          # Земля: выше этой высоты тангаж даёт наведение
-TAU = 60.0              # "мягкость" наведения, с
+H_GUIDE = 50e3 # Земля: выше этой высоты тангаж даёт наведение
+TAU = 60.0  # "мягкость" наведения, с
 
 
-def set_program(planet):
-    """Программа полёта для выбранной планеты."""
+def set_program(planet): # Программа полёта для выбранной планеты
     global H_TURN_END, TURN_EXP, TARGET_APO, TARGET_PERI, GUIDED
     if planet == "earth":
         H_TURN_END, TURN_EXP, TARGET_APO, TARGET_PERI, GUIDED = 130e3, 0.5, 200e3, 190e3, True
-    else:             
+    else: # Кербин: то же, что делает ksp_flight.py
         H_TURN_END, TURN_EXP, TARGET_APO, TARGET_PERI, GUIDED = 55e3, 0.5, 80e3, 75e3, False
 
 
@@ -63,7 +61,7 @@ DT = 0.05
 T_MAX = 2000.0
 
 
-# ФИЗИКА
+# физика
 def pitch_deg(h):
     if h < H_TURN_START:
         return 90.0
@@ -105,7 +103,7 @@ def deriv(s, mode, stage, thrusting, thr_frac=1.0):
     h = r - R_E
     st = STAGES[min(stage, len(STAGES) - 1)]
 
-    # сопротивление, скорость относительно воздуха (атмосфера вращается с планетой)
+    # п. 6: сопротивление, скорость относительно воздуха (атмосфера вращается с планетой)
     vt_rel = vt - OMEGA * r * COS_PHI
     v_rel = math.hypot(vr, vt_rel)
     if v_rel > 0:
@@ -115,19 +113,19 @@ def deriv(s, mode, stage, thrusting, thr_frac=1.0):
     else:
         D_r = D_t = 0.0
 
-    # тяга и расход топлива
+    # п. 2, 3: тяга и расход топлива
     T = alpha = mdot = 0.0
     if thrusting:
         T, isp, mdot = engine(st, h, thr_frac)
         alpha = pitch_angle(r, vr, vt, m, engine(st, h, 1.0)[0], mode)
 
     return np.array([
-        vr,                                                              # dr/dt        
-        vt / r,                                                          # dtheta/dt    
-        (T * math.sin(alpha) - D_r) / m - MU / r ** 2 + vt ** 2 / r,    # dv_r/dt      
-        (T * math.cos(alpha) - D_t) / m - vr * vt / r,                  # dv_t/dt      
-        -mdot,                                                           # dm/dt        
-        -mdot,                                                           # d(fuel)/dt   
+        vr, # dr/dt        (п. 4.3)
+        vt / r, # dtheta/dt    (п. 4.4)
+        (T * math.sin(alpha) - D_r) / m - MU / r ** 2 + vt ** 2 / r, # dv_r/dt      (п. 4.1)
+        (T * math.cos(alpha) - D_t) / m - vr * vt / r, # dv_t/dt      (п. 4.2)
+        -mdot, # dm/dt        (п. 3)
+        -mdot, # d(fuel)/dt   (п. 13)
     ])
 
 
@@ -140,11 +138,11 @@ def rk4(s, mode, stage, thr, dt, thr_frac=1.0):
     return s + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
 
-# ОРБИТА
+# орбита
 def orbit_params(r, vr, vt):
     """Апоцентр и перицентр (высоты над поверхностью): энергия и момент импульса."""
-    eps = (vr * vr + vt * vt) / 2 - MU / r      # энергия на 1 кг
-    L = r * vt                                   # момент импульса на 1 кг
+    eps = (vr * vr + vt * vt) / 2 - MU / r # энергия на 1 кг
+    L = r * vt # момент импульса на 1 кг
     if eps >= 0:
         return math.inf, -R_E
     a = -MU / (2 * eps)
@@ -188,10 +186,10 @@ def circ_burn_time(r, vr, vt, m, stage):
     return (m - m1) / flow
 
 
-# ---------------- ПОЛЁТ ----------------
+# полет
 def simulate():
     m0 = PAYLOAD + sum(st["m_dry"] + st["m_fuel"] for st in STAGES)
-    #старт на поверхности, скорость вращения планеты на широте старта
+    # п. 11: старт на поверхности, скорость вращения планеты на широте старта
     s = np.array([R_E, 0.0, 0.0, OMEGA * R_E * COS_PHI, m0, STAGES[0]["m_fuel"]])
     stage, mode, t, n = 0, "ascent", 0.0, 0
     log, burn_time = [], None
@@ -211,17 +209,17 @@ def simulate():
         v_rel = math.hypot(vr, vt - OMEGA * r * COS_PHI)
         apo, peri = orbit_params(r, vr, vt)
 
-        if thrusting and fuel <= 0:             # ступень выгорела - отделяем сухую массу
-            s[4] += fuel - STAGES[stage]["m_dry"]   # fuel<0: за шаг сожгли лишнее, возвращаем
+        if thrusting and fuel <= 0: # ступень выгорела - отделяем сухую массу
+            s[4] += fuel - STAGES[stage]["m_dry"] # fuel<0: за шаг сожгли лишнее, возвращаем
             stage += 1
             s[5] = STAGES[stage]["m_fuel"] if stage < len(STAGES) else 0.0
 
-        if GUIDED and peri >= TARGET_PERI:      # Земля: орбита достигнута
+        if GUIDED and peri >= TARGET_PERI: # Земля: орбита достигнута
             log.append((t, h, v_rel, s[4], apo, peri, mode))
             break
         if mode == "ascent" and apo >= TARGET_APO and not GUIDED:
             mode = "coast"
-            if stage == 0:                      
+            if stage == 0: # как в ksp_flight.py: сбрасываем нижнюю ступень с остатком
                 s[4] -= STAGES[0]["m_dry"] + max(s[5], 0.0)
                 stage, s[5] = 1, STAGES[1]["m_fuel"]
         elif mode == "coast" and h >= ATM_TOP:

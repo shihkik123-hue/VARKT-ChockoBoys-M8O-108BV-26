@@ -4,17 +4,16 @@ import math
 import time
 import krpc
 
+H_TURN_START = 1000.0 # начало наклна
+H_TURN_END = 55000.0 # конец наклона
+TURN_EXP = 0.5 # корень
+TARGET_APO = 80000.0 # апоцентр
+TARGET_PERI = 75000.0 # перицентр
+ATM_TOP = 70000.0 # высота верхней границы атмосферы Кербина
+G0 = 9.80665 # стандартное ускорение свободного падения
 
-H_TURN_START = 1000.0
-H_TURN_END = 55000.0
-TURN_EXP = 0.5
-TARGET_APO = 80000.0
-TARGET_PERI = 75000.0
-ATM_TOP = 70000.0
-G0 = 9.80665
 
-
-def pitch_deg(h):
+def pitch_deg(h): # угол наклона от высоты 
     if h < H_TURN_START:
         return 90.0
     k = min(1.0, (h - H_TURN_START) / (H_TURN_END - H_TURN_START))
@@ -22,33 +21,31 @@ def pitch_deg(h):
 
 
 conn = krpc.connect(name="Orbit_Flight")
-sc = conn.space_center
-vessel = sc.active_vessel
-body = vessel.orbit.body
+sc = conn.space_center 
+vessel = sc.active_vessel # активная ракета
+body = vessel.orbit.body # небесное тело
 
-
-ref = body.reference_frame                       # вращающаяся система координат планеты
-flight = vessel.flight(ref)
-met = conn.add_stream(getattr, vessel, "met")
-alt = conn.add_stream(getattr, flight, "mean_altitude")
-spd = conn.add_stream(getattr, flight, "speed")          # скорость относительно поверхности
-mass = conn.add_stream(getattr, vessel, "mass")
-apo = conn.add_stream(getattr, vessel.orbit, "apoapsis_altitude")
-peri = conn.add_stream(getattr, vessel.orbit, "periapsis_altitude")
+ref = body.reference_frame # вращающаяся система координат планеты
+flight = vessel.flight(ref) # полетные данные
+met = conn.add_stream(getattr, vessel, "met") # время сначала миссии
+alt = conn.add_stream(getattr, flight, "mean_altitude") # высота над уровнем моря
+spd = conn.add_stream(getattr, flight, "speed") # скорость относительно поверхности
+mass = conn.add_stream(getattr, vessel, "mass") # масса ракеты
+apo = conn.add_stream(getattr, vessel.orbit, "apoapsis_altitude") # высота апоцентра
+peri = conn.add_stream(getattr, vessel.orbit, "periapsis_altitude") # высота перицентра
 
 print(f"Тела: {body.name}, R = {body.equatorial_radius:.0f} м, "
       f"GM = {body.gravitational_parameter:.4e}, высота атмосферы = {body.atmosphere_depth:.0f} м")
 
 
 def print_rocket(tag):
-    """Печатает параметры текущей ступени - их надо перенести в STAGES модели."""
     print(f"[{tag}] масса = {vessel.mass:.0f} кг | сухая = {vessel.dry_mass:.0f} кг | "
           f"тяга (vac) = {vessel.max_vacuum_thrust/1000:.1f} кН | "
           f"тяга (текущая) = {vessel.available_thrust/1000:.1f} кН | "
           f"Isp = {vessel.specific_impulse:.0f} с | Isp(vac) = {vessel.vacuum_specific_impulse:.0f} с")
 
 
-
+# csv
 out = open("ksp_data.csv", "w", newline="")
 writer = csv.writer(out)
 writer.writerow(["t", "h", "v", "m", "apo", "peri"])
@@ -65,43 +62,43 @@ def record():
               f"апо={apo()/1000:.1f} км | пери={peri()/1000:.0f} км")
 
 
-
+# старт
 ap = vessel.auto_pilot
-ap.reference_frame = vessel.surface_reference_frame
-ap.engaged = True
-ap.target_pitch_and_heading(90, 90)       # курс 90 = на восток
+ap.reference_frame = vessel.surface_reference_frame # выбираем местную систему координат
+ap.engaged = True # включили автопилот
+ap.target_pitch_and_heading(90, 90) # курс 90 = на восток
 vessel.control.sas = False
-vessel.control.throttle = 1.0
+vessel.control.throttle = 1.0 # газ на 100%
 print_rocket("СТАРТ")
-for i in (3, 2, 1):
+for i in (3, 2, 1): # отсчет
     print(i)
     time.sleep(1)
-vessel.control.activate_next_stage()      # пуск двигателей/отстыковка зажимов
+vessel.control.activate_next_stage() # пуск двигателей и отстыковка зажимов
 print("Пуск!")
 
-
-last_stage_time = 0.0
+# подъем
+last_stage_time = 0.0 # момент переключения ступени
 while apo() < TARGET_APO:
     h = alt()
-    ap.target_pitch_and_heading(pitch_deg(h), 90)
+    ap.target_pitch_and_heading(pitch_deg(h), 90) # передаем угол наклона в ksp
 
-    # автостейджинг: если тяги нет, а газ дан - выкидываем пустую ступень
+    # если тяги нет а газ дан активируем следующую ступень
     if vessel.available_thrust < 1.0 and vessel.control.throttle > 0 and met() - last_stage_time > 1.0:
         vessel.control.activate_next_stage()
         last_stage_time = met()
         time.sleep(0.2)
-        print_rocket(f"СТУПЕНЬ при t={met():.0f} c")
+        print_rocket(f"СТУПЕНЬ при t={met():.0f} c") # печатаем состояние ракеты
 
-    # плавное снижение газа у цели, чтобы не перелететь апоцентр
+    # плавное снижение газа у цели чтобы не перелететь апоцентр
     if apo() > TARGET_APO * 0.95:
-        vessel.control.throttle = 0.3
+        vessel.control.throttle = 0.3 # снижаем газ до 30%
     record()
     time.sleep(0.1)
 
 vessel.control.throttle = 0.0
 print("Целевой апоцентр достигнут, двигатель выключен")
 
-# сбрасываем нижнюю ступень сразу (даже с остатком топлива) и включаем двигатель 2-й ступени
+# сбрасываем нижнюю ступень сразу и включаем двигатель 2-й ступени
 time.sleep(1)
 for _ in range(2):
     if vessel.available_thrust > 1000e3 or vessel.available_thrust < 1.0:    # ещё Mainsail или двигатель не включён
@@ -110,9 +107,9 @@ for _ in range(2):
         time.sleep(1.5)
 print_rocket("ПОСЛЕ ОТДЕЛЕНИЯ")
 
-#  пассивный участок до выхода из атмосферы 
+# пассивный участок до выхода из атмосферы
 ap.reference_frame = vessel.orbital_reference_frame
-ap.target_direction = (0, 1, 0)           # програда
+ap.target_direction = (0, 1, 0)
 while alt() < ATM_TOP:
     record()
     time.sleep(0.2)
@@ -130,20 +127,20 @@ m1 = vessel.mass / math.exp(dv / isp)
 burn_time = (vessel.mass - m1) / (F / isp)
 print(f"dV для круговой орбиты: {dv:.0f} м/с, время работы: {burn_time:.0f} с")
 
-
 while vessel.orbit.time_to_apoapsis > burn_time / 2 and flight.vertical_speed > 0:
     ap.target_direction = (0, 1, 0)
     record()
     time.sleep(0.2)
 
-
+# довыдача импульса
 ap.reference_frame = vessel.surface_reference_frame
 vessel.control.throttle = 1.0
 burn_start = met()
 while peri() < TARGET_PERI:
-    
+    # тяга горизонтально на восток с удержанием высоты
     pitch = max(-0.6, min(0.6, -flight.vertical_speed / 100.0))
     ap.target_pitch_and_heading(math.degrees(pitch), 90)
+    # двигателю нужно время запуститься поэтому первые 3 с тягу не проверяем
     if vessel.thrust < 1.0 and met() - max(burn_start, last_stage_time) > 3.0:
         vessel.control.activate_next_stage()
         last_stage_time = met()
