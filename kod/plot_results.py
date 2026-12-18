@@ -1,8 +1,4 @@
-"""
-ФАЙЛ 2 из 2: plot_results.py - строит графики.
-Берёт результат модели из orbit_model.py и (если есть) данные KSP из ksp_data.csv.
-Запуск: python plot_results.py
-"""
+
 import os
 import csv
 import numpy as np
